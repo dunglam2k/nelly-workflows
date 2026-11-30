@@ -1,0 +1,51 @@
+{
+    "sample_name": "HG003",
+    "ref_prefix": "GRCh38",
+    "graph": {
+        "class": "File",
+        "location": "keep:1d5ad2aefb6e809dddaffea3a0558415+5657/ksa_hg38.gbz"
+    },
+    "hapl": {
+        "class": "File",
+        "location": "keep:d704d713f7039bbc4026d55fafec7c33+2743/ksa_hg38.hapl"
+    },
+    "ref": {
+        "class": "File",
+        "location": "keep:1d5ad2aefb6e809dddaffea3a0558415+5657/hg38.fa",
+        "secondaryFiles": [
+            {
+                "class": "File",
+                "location": "keep:1d5ad2aefb6e809dddaffea3a0558415+5657/hg38.fa.fai"
+            }
+        ]
+    },
+    "reads1": {
+        "class": "File",
+        "location": "keep:4bc83e4703035a3eeb142eb17fcc1ce2+44786/HG003_R1.fastq.gz"
+    },
+    "reads2": {
+        "class": "File",
+        "location": "keep:4bc83e4703035a3eeb142eb17fcc1ce2+44786/HG003_R2.fastq.gz"
+    },
+    "dv_mode": "standard",
+    "dv_model_type": "WGS",
+    "dv_output_vcf": "HG003.standard.dv.vcf.gz",
+    "dv_output_gvcf": "HG003.standard.dv.gvcf.gz",
+    "eh_output_prefix": "HG003.standard.eh",
+    "eh_sex": "male",
+    "truth_vcf": {
+        "class": "File",
+        "location": "keep:0c559a512e87c566c3a3de02d056b4a5+33970/HG003_GRCh38_1_22_v4.2.1_benchmark.vcf.gz",
+        "secondaryFiles": [
+            {
+                "class": "File",
+                "location": "keep:0c559a512e87c566c3a3de02d056b4a5+33970/HG003_GRCh38_1_22_v4.2.1_benchmark.vcf.gz.tbi"
+            }
+        ]
+    },
+    "confident_bed": {
+        "class": "File",
+        "location": "keep:0c559a512e87c566c3a3de02d056b4a5+33970/HG003_GRCh38_1_22_v4.2.1_benchmark_noinconsistent.bed"
+    },
+    "happy_prefix": "HG003.standard.happy"
+}

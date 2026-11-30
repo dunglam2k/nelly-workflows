@@ -27,11 +27,14 @@ def test_workflow_routes_metadata_context_to_both_consumers():
         "hpo_terms",
         "expansionhunter_sex",
         "exomiser_sex",
+        "patient_identifier",
     ]
-    assert (
+    eh_sex_in = (
         steps["expansionhunter"]["in"]["sex"]
-        == "phenofrommetadata/expansionhunter_sex"
+        if "expansionhunter" in steps
+        else steps["align-and-call"]["in"]["eh_sex"]
     )
+    assert eh_sex_in == "phenofrommetadata/expansionhunter_sex"
     assert (
         steps["exomiser"]["in"]["hpo_terms"]
         == "phenofrommetadata/hpo_terms"
@@ -39,6 +42,10 @@ def test_workflow_routes_metadata_context_to_both_consumers():
     assert (
         steps["exomiser"]["in"]["sample_sex"]
         == "phenofrommetadata/exomiser_sex"
+    )
+    assert (
+        steps["acmg-agent"]["in"]["patient_id"]
+        == "phenofrommetadata/patient_identifier"
     )
 
 

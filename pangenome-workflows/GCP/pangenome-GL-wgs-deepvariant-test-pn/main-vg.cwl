@@ -1,7 +1,16 @@
-cwlVersion: v1.1
+cwlVersion: v1.2
 class: Workflow
+$namespaces:
+  cwltool: "http://commonwl.org/cwltool#"
+hints:
+  # Keeps the LLM key out of stored inputs and logs (cwltool masks it; Arvados
+  # stores it in secret_mounts instead of the container request's visible inputs).
+  cwltool:Secrets:
+    secrets: [llm_api_key]
 requirements:
   InlineJavascriptRequirement: {}
+  SubworkflowFeatureRequirement: {}
+  StepInputExpressionRequirement: {}
   ResourceRequirement:
     ramMin: $(1 * 1024)
     coresMin: 1
@@ -16,14 +25,17 @@ inputs:
     default: sample
   graph:
     type: File
+  hapl:
+    type: File
+  dv_mode:
+    type: string
+    default: standard
   ref:
     type: File
     secondaryFiles:
       - .fai
   reads1: File
   reads2: File
-  dist: File
-  min: File
   aligned_bam_output:
     type: string
     default: aligned.bam
@@ -105,32 +117,56 @@ inputs:
     default: 10
   vep_fasta_file: File
   metadata: File
-  genomelinter_output_name:
+  # --- ACMG evaluation agent (replaces genome-linter) ---
+  acmg_clinvar_vcf:
+    type: File
+    secondaryFiles:
+      - .tbi
+  acmg_gene_table:
+    type: File
+  acmg_strchive_json:
+    type: File?
+  acmg_top_candidates:
+    type: int
+    default: 10
+  llm_backend:
     type: string
-    default: "genomelinter-output.txt"
-  genomelinter_model:
+    default: "openai"
+  llm_endpoint:
     type: string
-    default: "openai/gpt-oss-20b:free"
-  openrouter_api_key:
+    default: "http://unimatrix01.kaust.edu.sa:8000/v1"
+  llm_model:
+    type: string
+    default: "qwen3.8-27b"
+  llm_api_key:
     type: string
     default: ""
+  llm_max_tokens:
+    type: int
+    default: 4096
+  llm_extra_body:
+    type: string
+    default: ""
+  pipeline_version:
+    type: string
+    default: "nelly-workflows modernise-2026-11"
 
 outputs:
   output_aligned_cram:
     type: File
-    outputSource: samtools-markdup-index/aligned_reads_indexed
+    outputSource: align-and-call/aligned_cram
   output_dv_vcf:
     type: File
-    outputSource: deepvariant/vcf
+    outputSource: align-and-call/dv_vcf
   output_dv_gvcf:
     type: File
-    outputSource: deepvariant/gvcf
+    outputSource: align-and-call/dv_gvcf
   output_eh_vcf:
     type: File
-    outputSource: expansionhunter/vcf
+    outputSource: align-and-call/eh_vcf
   output_eh_json:
     type: File
-    outputSource: expansionhunter/json
+    outputSource: align-and-call/eh_json
   output_combined_vcf:
     type: File
     outputSource: bcftools-norm/normalized_vcf
@@ -149,85 +185,48 @@ outputs:
   output_exomiser_html:
     type: File
     outputSource: exomiser/exomiser_html
-  output_after_genomelinter:
+  output_candidates_vep:
     type: File
-    outputSource: genomelinter/genomelinter_output
+    outputSource: vep-candidates/vep_output
+  output_acmg_json:
+    type: File
+    outputSource: acmg-agent/acmg_json
+  output_acmg_report:
+    type: File
+    outputSource: acmg-agent/acmg_report
+  output_acmg_pdf:
+    type: File?
+    outputSource: acmg-agent/acmg_pdf
+  # Audit log of every LLM request (model, upstream provider, tokens, replies; no key).
+  output_acmg_llm_trace:
+    type: File?
+    outputSource: acmg-agent/llm_trace
 
 steps:
-  vg-paths:
+  align-and-call:
+    run: align-and-call.cwl
     in:
-      graph: graph
-      ref_prefix: ref_prefix
-    out: [path_list]
-    run: vg-paths.cwl
-
-  vg-giraffe-bam:
-    in:
-      graph: graph
       reads1: reads1
       reads2: reads2
-      ref_paths: vg-paths/path_list
-      dist: dist
-      min: min
-      sample_name: sample_name
-      bam_output: aligned_bam_output
-    out: [aligned_reads]
-    run: vg-giraffe-bam.cwl
-
-  samtools-sort:
-    in:
-      aligned_reads: vg-giraffe-bam/aligned_reads
-      ref: ref
+      graph: graph
+      hapl: hapl
       ref_prefix: ref_prefix
+      ref: ref
       sample_name: sample_name
-    out: [aligned_reads_sorted]
-    run: samtools-sort.cwl
-
-  samtools-index-sorted:
-    in:
-      aligned_reads: samtools-sort/aligned_reads_sorted
-    out: [aligned_reads_indexed]
-    run: samtools-index.cwl
-
-  samtools-markdup:
-    in:
-      aligned_reads: samtools-index-sorted/aligned_reads_indexed
-      ref: ref
-    out: [marked_reads]
-    run: samtools-markdup.cwl
-
-  samtools-markdup-index:
-    in:
-      aligned_reads: samtools-markdup/marked_reads
-    out: [aligned_reads_indexed]
-    run: samtools-index.cwl
-
-  deepvariant:
-    in:
-      model_type: dv_model_type
-      ref: ref
-      aligned_reads: samtools-markdup-index/aligned_reads_indexed
-      output_vcf: dv_output_vcf
-      output_gvcf: dv_output_gvcf
-    out: [vcf, gvcf]
-    run: deepvariant.cwl
-
-  expansionhunter:
-    in:
-      aligned_reads: samtools-markdup-index/aligned_reads_indexed
-      ref: ref
-      variant_catalog: eh_variant_catalog
-      # Genoor metadata is the single source of truth for patient sex.  The
-      # context step emits ExpansionHunter's lower-case vocabulary.
-      sex: phenofrommetadata/expansionhunter_sex
-      output_prefix: eh_output_prefix
-    out: [vcf, json]
-    run: expansionhunter.cwl
+      eh_variant_catalog: eh_variant_catalog
+      eh_sex: phenofrommetadata/expansionhunter_sex
+      dv_mode: dv_mode
+      aligned_bam_output: aligned_bam_output
+      dv_model_type: dv_model_type
+      dv_output_vcf: dv_output_vcf
+      dv_output_gvcf: dv_output_gvcf
+      eh_output_prefix: eh_output_prefix
+    out: [aligned_cram, dv_vcf, dv_gvcf, eh_vcf, eh_json]
 
   bcftools-concat:
     in:
-      vcf_a: deepvariant/vcf
-      vcf_b: expansionhunter/vcf
+      vcf_a: align-and-call/dv_vcf
+      vcf_b: align-and-call/eh_vcf
       output_name: combined_vcf_name
     out: [combined_vcf]
     run: bcftools-concat.cwl
@@ -271,7 +270,7 @@ steps:
     in:
       metadata: metadata
       fallback_hpo_terms: hpo_terms
-    out: [pheno_output, hpo_terms, expansionhunter_sex, exomiser_sex]
+    out: [pheno_output, hpo_terms, expansionhunter_sex, exomiser_sex, patient_identifier]
     run: phenofrommetadata.cwl
 
   # Strip records inside ExpansionHunter ReferenceRegions before Exomiser: DeepVariant
@@ -282,7 +281,7 @@ steps:
   exclude-eh-regions:
     in:
       input_vcf: bcftools-norm/normalized_vcf
-      eh_vcf: expansionhunter/vcf
+      eh_vcf: align-and-call/eh_vcf
     out: [filtered_vcf]
     run: exclude-eh-regions.cwl
 
@@ -301,15 +300,59 @@ steps:
     out: [exomiser_genes_tsv, exomiser_variants_tsv, exomiser_json, exomiser_html]
     run: exomiser.cwl
 
-  # The LLM writes a grounded narrative of Exomiser's ranked output PLUS any pathogenic-
-  # range repeat expansion from ExpansionHunter (which Exomiser cannot score). Local
-  # model, no OpenRouter; it cannot recall or bury genes.
-  genomelinter:
+  # Candidate extraction -> mini-VEP -> ACMG evaluation agent (replaces genomelinter).
+  acmg-extract-candidates:
     in:
       exomiser_genes_tsv: exomiser/exomiser_genes_tsv
       exomiser_variants_tsv: exomiser/exomiser_variants_tsv
-      eh_json: expansionhunter/json
+      top_candidates: acmg_top_candidates
+      reference_fai:
+        source: ref
+        valueFrom: "$(self.secondaryFiles && self.secondaryFiles.length > 0 ? self.secondaryFiles[0] : null)"
+    out: [candidates_vcf]
+    run: acmg-extract-candidates.cwl
+
+  vep-candidates:
+    in:
+      vep_input: acmg-extract-candidates/candidates_vcf
+      vep_assembly: vep_assembly
+      vep_output_file:
+        default: "candidates.vep.vcf.gz"
+      pavs_custom_file: pavs_custom_file
+      pavs_custom_args: pavs_custom_args
+      go_custom_file: go_custom_file
+      go_custom_args: go_custom_args
+      hpo_custom_file: hpo_custom_file
+      hpo_custom_args: hpo_custom_args
+      ppi_custom_file: ppi_custom_file
+      ppi_custom_args: ppi_custom_args
+      vep_dir: vep_dir
+      vep_fasta_file: vep_fasta_file
+    out: [vep_console_out, vep_output]
+    run: vep.cwl
+
+  acmg-agent:
+    in:
+      vep_vcf: vep-candidates/vep_output
+      clinvar_vcf: acmg_clinvar_vcf
+      gene_table: acmg_gene_table
+      strchive_json: acmg_strchive_json
+      exomiser_genes_tsv: exomiser/exomiser_genes_tsv
+      exomiser_variants_tsv: exomiser/exomiser_variants_tsv
+      eh_json: align-and-call/eh_json
+      slivar_vcf: slivar/slivar_output
+      sample_name: sample_name
+      patient_id: phenofrommetadata/patient_identifier
+      hpo_terms: phenofrommetadata/hpo_terms
       phenotype: phenofrommetadata/pheno_output
-      top_genes: exomiser_top_genes
-    out: [genomelinter_output]
-    run: genome-linter-llm.cwl
+      sample_sex: phenofrommetadata/exomiser_sex
+      top_candidates: acmg_top_candidates
+      llm_backend: llm_backend
+      llm_endpoint: llm_endpoint
+      llm_model: llm_model
+      llm_api_key: llm_api_key
+      llm_max_tokens: llm_max_tokens
+      llm_extra_body: llm_extra_body
+      pipeline_version: pipeline_version
+    out: [acmg_json, acmg_report, acmg_pdf, llm_trace]
+    run: acmg-agent.cwl

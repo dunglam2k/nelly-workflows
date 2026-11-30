@@ -1,0 +1,165 @@
+{
+  "aligned_bam_output": "aligned.bam",
+  "combined_vcf_name": "combined.vcf.gz",
+  "dv_model_type": "WGS",
+  "dv_output_gvcf": "variants.dv.gvcf.gz",
+  "dv_output_vcf": "variants.dv.vcf.gz",
+  "eh_output_prefix": "eh_repeats",
+  "go_custom_args": "GO_CLASSES,bed,overlap",
+  "go_custom_file": {
+    "basename": "sorted.plugin.go.bed.gz",
+    "class": "File",
+    "location": "keep:148bcb74e5d8268ac486d315e657f70b+3240/sorted.plugin.go.bed.gz",
+    "secondaryFiles": [
+      {
+        "basename": "sorted.plugin.go.bed.gz.tbi",
+        "class": "File",
+        "location": "keep:148bcb74e5d8268ac486d315e657f70b+3240/sorted.plugin.go.bed.gz.tbi",
+        "size": 398406
+      }
+    ],
+    "size": 1478249
+  },
+  "graph": {
+    "basename": "ksa_hg38.gbz",
+    "class": "File",
+    "location": "keep:1d5ad2aefb6e809dddaffea3a0558415+5657/ksa_hg38.gbz",
+    "size": 2109057240
+  },
+  "hpo_custom_args": "PHENOTYPE,bed,overlap",
+  "hpo_custom_file": {
+    "basename": "sorted.plugin.pheno.bed.gz",
+    "class": "File",
+    "location": "keep:148bcb74e5d8268ac486d315e657f70b+3240/sorted.plugin.pheno.bed.gz",
+    "secondaryFiles": [
+      {
+        "basename": "sorted.plugin.pheno.bed.gz.tbi",
+        "class": "File",
+        "location": "keep:148bcb74e5d8268ac486d315e657f70b+3240/sorted.plugin.pheno.bed.gz.tbi",
+        "size": 50267
+      }
+    ],
+    "size": 529936
+  },
+  "metadata": {
+    "class": "File",
+    "basename": "metadata.yaml",
+    "location": "keep:d03401bdd2443e6340903acb552fd0c3+39418/metadata.yaml"
+  },
+  "normalized_vcf_name": "normalized.vcf.gz",
+  "pavs_custom_args": "PAVS,vcf,exact",
+  "pavs_custom_file": {
+    "basename": "sorted.pavs.plugin.38.vcf.gz",
+    "class": "File",
+    "location": "keep:148bcb74e5d8268ac486d315e657f70b+3240/sorted.pavs.plugin.38.vcf.gz",
+    "secondaryFiles": [
+      {
+        "basename": "sorted.pavs.plugin.38.vcf.gz.tbi",
+        "class": "File",
+        "location": "keep:148bcb74e5d8268ac486d315e657f70b+3240/sorted.pavs.plugin.38.vcf.gz.tbi",
+        "size": 14838
+      }
+    ],
+    "size": 47045
+  },
+  "ppi_custom_args": "PPI,bed,overlap",
+  "ppi_custom_file": {
+    "basename": "sorted.plugin.ppi.bed.gz",
+    "class": "File",
+    "location": "keep:148bcb74e5d8268ac486d315e657f70b+3240/sorted.plugin.ppi.bed.gz",
+    "secondaryFiles": [
+      {
+        "basename": "sorted.plugin.ppi.bed.gz.tbi",
+        "class": "File",
+        "location": "keep:148bcb74e5d8268ac486d315e657f70b+3240/sorted.plugin.ppi.bed.gz.tbi",
+        "size": 142615
+      }
+    ],
+    "size": 4377088
+  },
+  "reads1": {
+    "class": "File",
+    "basename": "reads1.fastq.gz",
+    "location": "keep:d03401bdd2443e6340903acb552fd0c3+39418/reads1.fastq.gz"
+  },
+  "reads2": {
+    "class": "File",
+    "basename": "reads2.fastq.gz",
+    "location": "keep:d03401bdd2443e6340903acb552fd0c3+39418/reads2.fastq.gz"
+  },
+  "ref_prefix": "GRCh38",
+  "sample_name": "sample",
+  "slivar_gnomad": {
+    "basename": "gnomad.hg38.genomes.v3.fix.zip",
+    "class": "File",
+    "location": "keep:148bcb74e5d8268ac486d315e657f70b+3240/gnomad.hg38.genomes.v3.fix.zip",
+    "size": 4082519926
+  },
+  "vep_assembly": "GRCh38",
+  "vep_dir": {
+    "class": "Directory",
+    "basename": "8afec8cdb796367144fa2bcec3a3dc59+624229",
+    "location": "keep:8afec8cdb796367144fa2bcec3a3dc59+624229"
+  },
+  "vep_fasta_file": {
+    "basename": "fastafile",
+    "class": "File",
+    "location": "keep:00528ccfa8b07fd08907077b1f4fe3e9+927/fastafile",
+    "size": 1187056726
+  },
+  "vep_output_file": "vep-output.vcf.gz",
+  "ref": {
+    "class": "File",
+    "basename": "hg38.fa",
+    "location": "keep:1d5ad2aefb6e809dddaffea3a0558415+5657/hg38.fa",
+    "secondaryFiles": [
+      {
+        "class": "File",
+        "basename": "hg38.fa.fai",
+        "location": "keep:1d5ad2aefb6e809dddaffea3a0558415+5657/hg38.fa.fai"
+      }
+    ]
+  },
+  "exomiser_data": {
+    "class": "Directory",
+    "location": "keep:00cbcbd45419c2f051889639deff3431+39145"
+  },
+  "exomiser_assembly": "hg38",
+  "exomiser_data_version": "2512",
+  "hpo_terms": "HP:0002072,HP:0000726,HP:0002311",
+  "exomiser_top_genes": 10,
+  "hapl": {
+    "class": "File",
+    "basename": "ksa_hg38.hapl",
+    "location": "keep:d704d713f7039bbc4026d55fafec7c33+2743/ksa_hg38.hapl"
+  },
+  "dv_mode": "standard",
+  "acmg_clinvar_vcf": {
+    "class": "File",
+    "basename": "clinvar.vcf.gz",
+    "location": "keep:28a24f20fb9659e2ba4e4b9a17f7bec0+778/clinvar.vcf.gz",
+    "secondaryFiles": [
+      {
+        "class": "File",
+        "basename": "clinvar.vcf.gz.tbi",
+        "location": "keep:28a24f20fb9659e2ba4e4b9a17f7bec0+778/clinvar.vcf.gz.tbi"
+      }
+    ]
+  },
+  "acmg_gene_table": {
+    "class": "File",
+    "basename": "gene_table.tsv",
+    "location": "keep:95d0b6027bd22592ac4ebde6412c0d63+100/gene_table.tsv"
+  },
+  "acmg_strchive_json": {
+    "class": "File",
+    "basename": "STRchive-loci.json",
+    "location": "keep:95d0b6027bd22592ac4ebde6412c0d63+100/STRchive-loci.json"
+  },
+  "acmg_top_candidates": 10,
+  "llm_backend": "openai",
+  "llm_endpoint": "http://unimatrix01.kaust.edu.sa:8000/v1",
+  "llm_model": "qwen3.8-27b",
+  "llm_api_key": "FROM-ENV",
+  "llm_max_tokens": 4096
+}

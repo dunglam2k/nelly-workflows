@@ -1,7 +1,130 @@
 # Changelog — pangenome DeepVariant test workflow
 
 All notable changes to the annotation/interpretation tail of this workflow
-(`main-vg.cwl`: VEP → slivar → genome-linter) are documented here.
+(`main-vg.cwl`: VEP → slivar → acmg-agent) are documented here.
+
+### R13 (2026-11-13) — OpenRouter as LLM provider (`nelly-acmg-agent:v9`)
+
+- The ACMG step was run through OpenRouter (`https://openrouter.ai/api/v1`, `qwen/qwen3.8-27b`): both fixtures exit 0 with `llm.status: ok` and the same classifications as on the KAUST endpoint, in 5.5 and 7.5 minutes.
+- The LLM check before the reviews now also sends one tiny chat request. OpenRouter answers `GET /models` without a key, so a wrong key, an unknown model name (HTTP 400/404) or an empty account (HTTP 402) was otherwise only visible as one failed review per variant. A busy endpoint (timeout, 429, 5xx) does not fail the check.
+- New optional input `llm_extra_body` (env `ACMG_LLM_EXTRA_BODY`): a JSON object merged into every LLM request, for provider options such as OpenRouter's `{"provider": {"data_collection": "deny"}}`. It cannot override `model`, `messages` or `max_tokens`.
+- `submit.sh` takes `ACMG_LLM_ENDPOINT`, `ACMG_LLM_MODEL` and `ACMG_LLM_EXTRA_BODY` from the environment and applies them to the private copy of the inputs.
+- `main-vg.cwl` exports the LLM audit log as `output_acmg_llm_trace` (it was dropped before); each line now also names the upstream provider.
+- Image `nelly-acmg-agent:v9`.
+
+### R12 (2026-11-12) — deployment safety and reviewer output policy (`nelly-acmg-agent:v8`)
+
+- The LLM reviewer may not recommend clinical actions (testing, counselling, referral, management, surveillance). The rule is in all system prompts; a post-check (`acmg_agent/policy.py`) gives the model one rewrite turn and otherwise removes the sentences, sets `narrative_redacted: true` and prints a note in the Markdown and PDF. Found on the real Huntington run ("…amenable to genetic counseling regarding predictive testing…").
+- LLM failures are visible: before any review the step checks the key (empty or the `FROM-ENV` placeholder) and `GET /models`; a missing, rejected (HTTP 401/403) or unreachable endpoint gives `llm.status: failed` with a plain `llm.error`, shown in the JSON, Markdown, PDF and stderr, and no per-candidate waits. The step still exits 0 with the deterministic result.
+- `llm_api_key` is a `cwltool:Secrets` input in `main-vg.cwl` and `acmg-agent.cwl` (Arvados keeps it in secret mounts).
+- `submit.sh` replaces `"llm_api_key": "FROM-ENV"` with `$ACMG_LLM_API_KEY` or `~/.config/borg-llm/api-key` in a mode-600 temporary copy (deleted after submission; exit 2 if no key and `llm_backend` is `openai`), and reads `ARVADOS_API_HOST`/`ARVADOS_API_TOKEN` from the environment, falling back to cborg.
+- Image `nelly-acmg-agent:v8`.
+
+### R6 (2026-11-09 evening) — population frequency source
+
+- `acmg_agent` now takes the maximum gnomAD allele frequency over NON-bottlenecked populations (AFR, AMR, EAS, NFE, SAS; exomes and genomes) for PM2/BS1/BA1, per ClinGen SVI practice; founder/bottlenecked populations (ASJ, FIN, AMI, MID, REMAINING) are reported as context (`max_af_any_pop`). Found on the first real patient run: VEP `MAX_AF` for HEXA c.1421+1G>C was the Ashkenazi founder AF 0.0033, which had demoted HEXA to Likely pathogenic; with NFE 6.3e-06 it is Pathogenic (10 pts). Image `nelly-acmg-agent:v3` (code is baked in).
+
+## [Unreleased] — ACMG evaluation agent replaces genome-linter (2026-11)
+
+### Added
+- **`acmg-agent/` python package `acmg_agent`** — ACMG/AMP 2015 + ClinGen SVI deterministic engine (WP3:
+  `model/evidence/criteria/classify/report/candidates`, 28 criteria with ClinGen SVI calibrations) plus the WP4 LLM layer:
+  - `agent.py`: bounded tool-calling loop around the deterministic result — tier 0–2 candidates + top-5 overall, ≤ 8 variants, 12 tool calls and 6 min per variant, 50 min global budget (`llm.status = partial` when the budget leaves candidates deterministic). The contract is enforced **in code** (`validate_submission`), not by prompt: codes ⊆ the 28, `not_evaluable`/retired `not_applicable` criteria can never become `met`, strength changes require a reason naming an Evidence field, rationale/reasons must not cite a PMID or a number absent from the evidence pack. Rejected/failed/timed-out LLM assessments fall back to the deterministic criteria.
+  - `tools.py`: read-only evidence-pack tools (`get_variant_evidence`, `get_clinvar_same_variant`, `get_clinvar_same_codon`, `get_population_frequency`, `get_gene_summary`, `get_phenotype_match`, `get_deterministic_criteria`) + one write tool `submit_assessment`; `llm_backends.py`: local GGUF via llama-cpp-python (function calling, `n_ctx` ≥ 16384, `ACMG_THREADS` from `$(runtime.cores)`) or an OpenAI-compatible endpoint (`OpenAICompatBackend`, hardened for the lab `unimatrix01` vLLM `qwen3.8-27b` server: default `max_tokens=4096` via `ACMG_LLM_MAX_TOKENS`, one 2×-token retry on `finish_reason=="length"` with empty content/tool_calls when chain-of-thought consumes the token budget, `reasoning`/`reasoning_content` stripped, `tool_call_id` round-tripping, 300 s per-request timeout with 2 exponential-backoff retries on connection errors / HTTP 429 / 5xx, and `X-Session-Affinity: <sample>-<run uuid>` header), selected by `ACMG_LLM_BACKEND=openai|llama|off`.
+  - `repeats.py`: STRchive-backed repeat-expansion tier classifier (`normal | intermediate | pathogenic | unknown_locus`, workflow input `acmg_strchive_json`).
+  - `scripts/smoke_llm.py`: real-model smoke test of `run_all` + single-turn tool probe over the TS2 fixtures (verified against both the offline GGUF fallback and live against `unimatrix01` `qwen3.8-27b`).
+- **`acmg-extract-candidates.cwl` + `acmg-agent.cwl`** (CWL v1.2, image `nelly-acmg-agent:v2`): candidate-set extraction (top-N re-ranked genes → tiny VCF for a second VEP pass, `candidates.vcf`) and the agent step (`coresMin 8`, `ramMin 20480`, phenotype via `ACMG_PHENOTYPE` env, ClinVar `+ .tbi`, gene table, optional `strchive_json`, slivar/EH optional, and LLM configuration inputs `llm_backend`, `llm_endpoint`, `llm_model`, `llm_api_key`, `llm_max_tokens` mapped via `EnvVarRequirement` to `ACMG_LLM_*` so the API key never appears in argv).
+- **`acmg-agent/Dockerfile`** (`nelly-acmg-agent:v2`): `python:3.11-slim`, llama-cpp-python 0.3.2 built from source with `CMAKE_ARGS=-DGGML_NATIVE=OFF` (Debian-safe, gotcha 18), pysam, Qwen2.5-3B-Instruct Q4_K_M GGUF from bartowski via `ARG MODEL_URL` → `/model/model.gguf` as the offline fallback (chosen over 7B after CPU budget profiling on 8 vcpus), `PYTHONPATH=/app`, **no ENTRYPOINT**, `CMD ["python"]`.
+- **`benchmark/build_gene_table.py`**: builds the gene table the engine reads (`gene loeuf pli moi lof_mechanism clinvar_missense_plp clinvar_missense_blb clinvar_lof_plp hotspot_regions bs1_threshold`) from ClinVar `variant_summary.txt.gz` (deduplicated per-allele by `#AlleleID`, GRCh38-filtered) and gnomAD v4.1 constraint metrics (MANE Select/canonical preferred; `loeuf = lof.oe_ci.upper`, `pli = lof.pLI`); `moi` left empty (Exomiser supplies it), `hotspot_regions`/`bs1_threshold` empty (no curated source; engine defaults apply). Fixture-subset test in `tests/test_gene_table.py`.
+- **`benchmark/stage_clinvar.sh`**: verifies/fetches the ClinVar GRCh38 VCF+tbi on ws and prints (never runs) the `arv-put` command for the `acmg_clinvar_vcf` Keep upload.
+- **Tests**: `tests/test_agent.py` + `tests/test_cli_llm.py` (FakeBackend-scripted tool calls and mocked HTTP transport; no real model offline) cover validation/contract, budgets and statuses, review-set selection, run-level status, `OpenAICompatBackend` truncation/HTTP retries/reasoning stripping/session affinity, and CLI wiring incl. `adjusted_by_agent` flags; `tests/test_gene_table.py` covers the gene-table builder on a fixture subset.
+
+### Changed
+- **`main-vg.cwl` and input JSONs (`main-vg-pn.json`, `main-vg.TS.e2e.json`, `main-vg.HD.e2e.json`)**: replaced the `genomelinter` step with `acmg-extract-candidates` → `vep-candidates` (`candidates.vep.vcf.gz`) → `acmg-agent`; removed `genomelinter_output_name`, `genomelinter_model`, `openrouter_api_key` inputs and `output_after_genomelinter` output; added workflow inputs `acmg_clinvar_vcf` (`keep:28a24f20fb9659e2ba4e4b9a17f7bec0+778/clinvar.vcf.gz` + `.tbi`), `acmg_gene_table` (`keep:95d0b6027bd22592ac4ebde6412c0d63+100/gene_table.tsv`), `acmg_strchive_json` (`keep:95d0b6027bd22592ac4ebde6412c0d63+100/STRchive-loci.json`), `acmg_top_candidates` (10), `llm_backend` (`openai`), `llm_endpoint` (`http://unimatrix01.kaust.edu.sa:8000/v1`), `llm_model` (`qwen3.8-27b`), `llm_api_key` (`FROM-ENV` in JSON templates), `llm_max_tokens` (4096); added outputs `output_candidates_vep`, `output_acmg_json`, `output_acmg_report`.
+- `acmg_agent/cli.py` records `llm.{backend, model, status}` and per-criterion `adjusted_by_agent` flags; phenotype/HPO/sex are passed via env/plain args and stored in the assessment JSON header.
+- Header line: workflow tail is now `VEP → slivar → acmg-agent` (gene-linter path retired).
+
+## [Unreleased] — GIAB benchmark workflow and evaluation tools (2026-11)
+
+### Added
+- **`benchmark/happy.cwl`**: Tool wrapper for Illumina/GA4GH `hap.py` (image `jmcdani20/hap.py:v0.3.12`) with `vcfeval` comparison engine, `--pass-only`, and optional stratification TSV/BED staging.
+- **`benchmark/benchmark-giab.cwl`**: End-to-end benchmarking workflow combining the reusable `align-and-call.cwl` core with `happy.cwl` against GIAB reference truth sets (HG002 and HG003) across calling modes (`standard` vs `pangenome_aware`).
+- **`benchmark/benchmark-giab-legacy.cwl`**: Baseline benchmarking workflow evaluating the pre-modernisation stack (vg 1.54 Giraffe with distance/minimizer indexes + DeepVariant 1.6) via legacy tool definitions.
+- **Benchmark input JSONs**:
+  - `benchmark-giab.HG002.standard.json`
+  - `benchmark-giab.HG002.pangenome_aware.json`
+  - `benchmark-giab.HG003.standard.json`
+  - `benchmark-giab.HG003.pangenome_aware.json`
+  - `benchmark-giab-legacy.HG003.json`
+- **`benchmark/collect.py`**: Evaluation summary collector parsing hap.py `summary.csv` (`SNP` and `INDEL` PASS metrics: recall, precision, F1) into markdown tables with Yang et al. published baseline references.
+- **`benchmark/stage_giab_inputs.sh` and `benchmark/README.md`**: Automated, idempotent staging script on `ws` downloading HG002 30x NovaSeq FASTQs, GIAB v4.2.1/v5.0q truth sets, and v3.5 stratifications, verifying downloads against server `Content-Length`. Corrected path structures for v5.0q (`/v5.0q/` directly) and stratifications (`/GRCh38@all/Union/`).
+- **Unit and regression tests**:
+  - `tests/test_benchmark_inputs.py`: Verifies that all required workflow inputs are provided across all 5 benchmark JSONs.
+  - `tests/test_collect.py`: Unit test with fixture `tests/fixtures/happy/summary.csv` testing 4-decimal formatting and Yang baseline reporting.
+
+## [Unreleased] — Modernisation 2026-11 — alignment and calling core
+
+- Extracted `align-and-call.cwl` sub-workflow (KMC → vg giraffe 1.78 → samtools → DeepVariant / Pangenome-Aware DeepVariant → ExpansionHunter) so GIAB benchmarking and clinical pipeline share a single alignment/calling definition.
+- Upgraded `vg` from 1.54.0 to `quay.io/vgteam/vg:v1.78.0` and switched giraffe to haplotype-sampled personalised graphs (`--haplotype-name ksa_hg38.hapl --kff-name sample.kff --index-basename personal`), reducing peak RAM and removing the full-graph `.min` / `.dist` workflow inputs.
+- Added `kmc.cwl` (29-mer KFF counts via `coolmaksat/kmc`).
+- Upgraded `deepvariant.cwl` to `google/deepvariant:1.10.0` and added `pangenome-aware-deepvariant.cwl` (`google/deepvariant:pangenome_aware_deepvariant-1.10.0`), selectable via `dv_mode: standard | pangenome_aware` (default `standard`).
+- Bumped `bcftools` to `staphb/bcftools:1.22` and all CWL files in this directory to `cwlVersion: v1.2`.
+- Preserved pre-modernisation tool definitions under `legacy/` for reproducibility.
+
+## [Unreleased] — Modernisation 2026-11 — annotation (WP5)
+
+### Changed
+
+- **`vep.cwl` — VEP 102.0 → 116.3** (`ensemblorg/ensembl-vep:release_116.3`). New
+  flags for the ACMG evidence builder: `--mane --protein --pick_allele_gene`
+  (MANE Select / protein position / picked-consequence-per-gene) and
+  `--af_gnomade --af_gnomadg --max_af` (gnomAD v4 allele frequencies from the
+  cache — the ACMG step's primary population-frequency source, so it works on
+  the ~50-record candidate VCF that lacks slivar INFO fields too). The pre-existing
+  `--af` flag is kept; `--af_gnomad` (gnomAD 2.1) was dropped — VEP 116 rejects it
+  together with `--af_gnomade` ("Can't use --af_gnomade and --af_gnomad together")
+  and it is superseded by it; `--symbol
+  --canonical --hgvs --numbers --biotype --transcript_version` were already
+  present. `--cache_version 116` is now pinned explicitly so the tool fails fast
+  if pointed at a cache directory that does not contain the 116 GRCh38 cache
+  instead of silently falling back to an older one. All four `--custom`
+  annotations (PAVS/GO/HPO/PPI), `--fasta`, `--check_existing`, `--tsl`,
+  `--polyphen b`, `--sift b`, bgzip output and the `vep_dir` cache-directory
+  input are unchanged; the tool takes the VCF to annotate via `vep_input`, so it
+  can be invoked a second time on the ACMG candidate mini-VCF without changes.
+- **`benchmark/stage_vep_cache.sh` (new)** — downloads
+  `homo_sapiens_vep_116_GRCh38.tar.gz` (~26 GB; filename confirmed against the
+  `https://ftp.ensembl.org/pub/release-116/variation/indexed_vep_cache/`
+  listing, size verified against Content-Length), unpacks to
+  `/mnt/data1/nelly-sim/vep-116/cache/homo_sapiens/116_GRCh38/` on ws and prints
+  (does not run) `arv-put --name vep-116-GRCh38-cache
+  /mnt/data1/nelly-sim/vep-116/cache`. Resumable; re-running skips or resumes
+  the download.
+- **`exomiser-wrapper/` — Exomiser 15.0.0 → 15.1.0** (`nelly-exomiser:v4`). The
+  Dockerfile now downloads `exomiser-cli-15.1.0-distribution.zip` from the
+  GitHub release at build time (asset name verified: 302 →
+  `exomiser-cli-15.1.0-distribution.zip`, ~170 MB; zip top-level dir
+  `exomiser-cli-15.1.0/`) instead of COPYing a pre-unpacked distribution from
+  the build context. `run-exomiser.sh` points at
+  `/exomiser/exomiser-cli-15.1.0.jar`; `exomiser.cwl` bumps `dockerPull` to
+  `nelly-exomiser:v4`. JRE base (eclipse-temurin:21), `/run-exomiser.sh` and no
+  ENTRYPOINT kept.
+
+### Verified against the Exomiser 15.1.0 release notes / docs
+
+- The only analysis-behaviour change is an **optional** new
+  `pathogenicityFilter.target` key (`ALL` default, `NON_CODING` for genome-mode
+  analyses); our exome analysis.yml (`keepNonPathogenic: true`) is untouched and
+  stays the documented recommendation for exome analysis.
+- Output file names unchanged in 15.1.x: with `--output-filename exomiser
+  --output-format TSV_GENE,TSV_VARIANT,JSON,HTML` the results are
+  `results/exomiser.genes.tsv`, `results/exomiser.variants.tsv`,
+  `results/exomiser.jsonl` (JSON is still JSON-Lines), `results/exomiser.html`
+  — the `exomiser.cwl` globs are still correct.
+- Data version stays **2512** (still the newest Exomiser data release);
+  `exomiser_data_version` default unchanged.
+- Image built on ws, `java -jar ... --version` → `15.1.0`. Not
+  `arv-keepdocker`'d (supervisor does that).
 
 ## [Unreleased] — Candidate re-ranking: repeat expansions and recessive genotypes
 
